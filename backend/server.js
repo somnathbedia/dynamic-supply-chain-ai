@@ -10,14 +10,13 @@ const MONGO_URL = process.env.MONGO_URL;
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
 const WEATHER_API_KEY = process.env.WEATHER_API_KEY;
 const NEWS_API_KEY = process.env.NEWS_API_KEY;
-const JWT_SECRET = process.env.JWT_SECRET || 'supply_chain_ai_secret_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 const app = express();
 
 // ==================== STRICT CORS WHITELIST ====================
 const allowedOrigins = [
-  process.env.FRONTEND_URL, // Production Vercel URL (e.g. https://your-app.vercel.app)
-  'http://localhost:5173',  // Local Vite dev server
+  process.env.FRONTEND_URL // Production Vercel URL (e.g. https://your-app.vercel.app),  // Local Vite dev server
 ].filter(Boolean);
 
 app.use(
