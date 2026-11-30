@@ -18,7 +18,7 @@ const app = express();
 const allowedOrigins = [
   process.env.FRONTEND_URL,
   'https://dynamic-supply-chain-fbr7xctkh-somnaths-projects.vercel.app',
-  ''http://localhost:5173''// Production Vercel URL (e.g. https://your-app.vercel.app),  // Local Vite dev server
+  'http://localhost:5173'// Production Vercel URL (e.g. https://your-app.vercel.app),  // Local Vite dev server
 ].filter(Boolean);
 
 app.use(
