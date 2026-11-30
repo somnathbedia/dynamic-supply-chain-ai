@@ -6,7 +6,7 @@ import {
 import { Turnstile } from '@marsidev/react-turnstile';
 import Footer from '../components/Footer';
 
-const API_BASE = process.env.API_BASE_URL;
+const API_BASE = import.meta.env.API_BASE_URL;
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY || '';
 
 const LandingPage = ({ onLoginSuccess }) => {
