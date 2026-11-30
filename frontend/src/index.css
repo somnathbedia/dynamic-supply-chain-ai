@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.leaflet-container {
+  z-index: 0 !important;
+}
+
+/* Google Maps style distance pill on route */
+.gmap-distance-tooltip {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  border: 2px solid #10b981 !important;
+  border-radius: 9999px !important;
+  padding: 4px 10px !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
+  white-space: nowrap !important;
+}
+.gmap-distance-tooltip::before {
+  display: none !important;
+}

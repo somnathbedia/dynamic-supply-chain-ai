@@ -1,0 +1,19 @@
+{
+  "name": "supply-chain-ai-backend",
+  "version": "1.0.0",
+  "description": "Autonomous Supply Chain AI Backend (Node.js + Express + MongoDB + Groq)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "seed:admin": "node seed_admin.js",
+    "seed:vendors": "node seed_vendors.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "groq-sdk": "^0.8.0",
+    "mongodb": "^6.10.0"
+  }
+}
