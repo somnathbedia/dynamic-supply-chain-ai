@@ -10,24 +10,17 @@ const MONGO_URL = process.env.MONGO_URL;
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
 const WEATHER_API_KEY = process.env.WEATHER_API_KEY;
 const NEWS_API_KEY = process.env.NEWS_API_KEY;
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET = process.env.JWT_SECRET || "supply_chain_ai_secret_key_2026";
 
 const app = express();
 
-// ==================== STRICT CORS WHITELIST ====================
-// const allowedOrigins = [
-//   process.env.FRONTEND_URL,
-//   'https://dynamic-supply-chain-fbr7xctkh-somnaths-projects.vercel.app',
-//   'http://localhost:5173'// Production Vercel URL (e.g. https://your-app.vercel.app),  // Local Vite dev server
-// ].filter(Boolean);
-
+// ==================== CORS CONFIGURATION ====================
 app.use(
   cors({
     origin: true,
     credentials: true,
   }),
 );
-
 
 app.use(express.json());
 
@@ -161,6 +154,22 @@ async function fetchLiveWeather(lat, lon) {
   } catch {
     return "Unknown Weather";
   }
+}
+
+// Haversine Road-Distance Fallback (1.3x highway curvature factor)
+function calculateFallbackRoadKm(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const straightKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(straightKm * 1.3 * 10) / 10;
 }
 
 // ==================== AGENT 1: REUSABLE AI ENGINE (ZERO-COST PRE-CHECK) ====================
@@ -330,22 +339,40 @@ Output valid JSON only:
         Number(vendorDoc?.cost_per_km) > 0
           ? Number(vendorDoc.cost_per_km)
           : globalCostPerKm;
+
       let distanceStr = "Estimated";
       let tripCost = 0;
 
       if (warehouseLoc && vendorDoc) {
+        let km = 0;
         try {
           const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${vendorDoc.lng},${vendorDoc.lat};${warehouseLoc.lng},${warehouseLoc.lat}?overview=false`;
-          const osrmRes = await fetch(osrmUrl);
+          const osrmRes = await fetch(osrmUrl, {
+            headers: { "User-Agent": "SupplyChainAI-App/1.0" },
+            signal: AbortSignal.timeout(5000),
+          });
           const routeData = await osrmRes.json();
           if (routeData.routes && routeData.routes.length > 0) {
-            const km = routeData.routes[0].distance / 1000;
-            distanceStr = `${km.toFixed(1)} km`;
-            tripCost = Math.round(km * liveCostPerKm);
+            km = routeData.routes[0].distance / 1000;
           }
-        } catch {
-          distanceStr = "Route Estimated";
+        } catch (err) {
+          console.warn(
+            "OSRM unavailable on cloud IP, using Haversine fallback:",
+            err.message,
+          );
         }
+
+        if (!km || km <= 0) {
+          km = calculateFallbackRoadKm(
+            Number(vendorDoc.lat),
+            Number(vendorDoc.lng),
+            Number(warehouseLoc.lat),
+            Number(warehouseLoc.lng),
+          );
+        }
+
+        distanceStr = `${km.toFixed(1)} km`;
+        tripCost = Math.round(km * activeCostPerKm);
       }
 
       // Procurement (Goods) Cost + Transport Cost = Total Cost
@@ -448,6 +475,39 @@ app.get("/api/vendors", async (req, res) => {
   res.json(vendors.map((v) => ({ ...v, _id: v._id.toString() })));
 });
 
+// ==================== DYNAMIC LOGISTICS SETTINGS ====================
+app.get("/api/settings", verifyAdmin, async (req, res) => {
+  const cost_per_km = await getCostPerKm();
+  res.json({ cost_per_km });
+});
+
+app.put("/api/settings", verifyAdmin, async (req, res) => {
+  try {
+    const rate = Number(req.body.cost_per_km);
+    if (isNaN(rate) || rate <= 0) {
+      return res.json({ error: "Please enter a valid positive rate (₹/km)." });
+    }
+    await settingsCol.updateOne(
+      { key: "logistics_config" },
+      {
+        $set: {
+          key: "logistics_config",
+          cost_per_km: rate,
+          updated_at: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+    res.json({
+      message: `Logistics rate updated to ₹${rate}/km!`,
+      cost_per_km: rate,
+    });
+  } catch (err) {
+    res.json({ error: err.message });
+  }
+});
+
+// ==================== PROTECTED ADMIN CRUD ====================
 app.post("/api/vendors", verifyAdmin, async (req, res) => {
   const { name, city, lat, lng, cost_per_km } = req.body;
   const exists = await vendorsCol.findOne({ name });
@@ -489,52 +549,6 @@ app.put("/api/vendors/:id/rate", verifyAdmin, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
-});
-
-// ==================== DYNAMIC LOGISTICS SETTINGS ====================
-app.get("/api/settings", verifyAdmin, async (req, res) => {
-  const cost_per_km = await getCostPerKm();
-  res.json({ cost_per_km });
-});
-
-app.put("/api/settings", verifyAdmin, async (req, res) => {
-  try {
-    const rate = Number(req.body.cost_per_km);
-    if (isNaN(rate) || rate <= 0) {
-      return res.json({ error: "Please enter a valid positive rate (₹/km)." });
-    }
-    await settingsCol.updateOne(
-      { key: "logistics_config" },
-      {
-        $set: {
-          key: "logistics_config",
-          cost_per_km: rate,
-          updated_at: new Date(),
-        },
-      },
-      { upsert: true },
-    );
-    res.json({
-      message: `Logistics rate updated to ₹${rate}/km!`,
-      cost_per_km: rate,
-    });
-  } catch (err) {
-    res.json({ error: err.message });
-  }
-});
-
-// ==================== PROTECTED ADMIN CRUD ====================
-app.post("/api/vendors", verifyAdmin, async (req, res) => {
-  const { name, city, lat, lng } = req.body;
-  const exists = await vendorsCol.findOne({ name });
-  if (exists) return res.json({ error: `Vendor '${name}' already exists!` });
-  await vendorsCol.insertOne({
-    name,
-    city,
-    lat: Number(lat),
-    lng: Number(lng),
-  });
-  res.json({ message: `Manufacturer '${name}' (${city}) added successfully!` });
 });
 
 app.delete("/api/vendors/:id", verifyAdmin, async (req, res) => {
@@ -580,6 +594,33 @@ app.post("/api/inventory", verifyAdmin, async (req, res) => {
     unit_cost: Number(unit_cost) || 0,
   });
   res.json({ message: `${name} added successfully!` });
+});
+
+app.put("/api/inventory/:item_id/price", verifyAdmin, async (req, res) => {
+  try {
+    const unitCost = Number(req.body.unit_cost);
+    if (isNaN(unitCost) || unitCost < 0) {
+      return res
+        .status(400)
+        .json({ error: "Please enter a valid non-negative unit price." });
+    }
+
+    const result = await inventoryCol.updateOne(
+      { _id: new ObjectId(req.params.item_id) },
+      { $set: { unit_cost: unitCost } },
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({ error: "Product not found!" });
+    }
+
+    res.json({
+      message: `Unit price updated to ₹${unitCost.toLocaleString("en-IN")}!`,
+      unit_cost: unitCost,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.delete("/api/inventory/:item_id", verifyAdmin, async (req, res) => {
@@ -768,33 +809,6 @@ app.post("/api/pending-orders/:id/approve", verifyAdmin, async (req, res) => {
     });
   } catch (err) {
     res.json({ error: err.message });
-  }
-});
-
-app.put("/api/inventory/:item_id/price", verifyAdmin, async (req, res) => {
-  try {
-    const unitCost = Number(req.body.unit_cost);
-    if (isNaN(unitCost) || unitCost < 0) {
-      return res
-        .status(400)
-        .json({ error: "Please enter a valid non-negative unit price." });
-    }
-
-    const result = await inventoryCol.updateOne(
-      { _id: new ObjectId(req.params.item_id) },
-      { $set: { unit_cost: unitCost } },
-    );
-
-    if (result.matchedCount === 0) {
-      return res.status(404).json({ error: "Product not found!" });
-    }
-
-    res.json({
-      message: `Unit price updated to ₹${unitCost.toLocaleString("en-IN")}!`,
-      unit_cost: unitCost,
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
   }
 });
 
